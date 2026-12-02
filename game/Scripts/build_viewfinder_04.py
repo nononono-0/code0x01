@@ -588,12 +588,12 @@ def ensure_caption_widget():
     root.set_editor_property("visibility", unreal.SlateVisibility.HIT_TEST_INVISIBLE)
     block = widget_named(tree, "CaptionLine")
     if block is not None and block.get_parent() is not None:
-        set_block_text(block, "КАДР СНЯТ")
+        set_block_text(block, "6158")
         log("caption widget already built")
         return widget
     if block is None:
         block = unreal.new_object(unreal.TextBlock, tree, "CaptionLine")
-    set_block_text(block, "КАДР СНЯТ")
+    set_block_text(block, "6158")
     block.set_editor_property("visibility", unreal.SlateVisibility.HIT_TEST_INVISIBLE)
     font = block.get_editor_property("font")
     font.set_editor_property("size", 28)

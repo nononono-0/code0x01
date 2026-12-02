@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Код 0x01 — макет квартиры</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #121418; color: #f3efe6; font-family: "Segoe UI", sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud { position: fixed; left: 12px; top: 12px; width: min(360px, calc(100% - 24px)); padding: 12px 14px; background: rgba(18, 16, 14, 0.82); border: 1px solid rgba(243, 239, 230, 0.18); }
+    #hud h1 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+    #hud p { margin: 0 0 8px; font-size: 13px; line-height: 1.35; }
+    #views { display: flex; flex-wrap: wrap; gap: 6px; }
+    button { font: inherit; font-size: 13px; color: #f3efe6; background: #3a342e; border: 1px solid rgba(243, 239, 230, 0.25); padding: 4px 8px; cursor: pointer; }
+    button.active { background: #6d5b3e; }
+    #cross { position: fixed; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border: 1px solid rgba(243, 239, 230, 0.7); border-radius: 50%; pointer-events: none; }
+    #pos { position: fixed; right: 12px; bottom: 12px; font-size: 12px; background: rgba(18, 16, 14, 0.82); padding: 6px 8px; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>Макет однушки, 3 этаж</h1>
+    <p>Клик по виду — ход от первого лица: WASD и мышь, Esc отпускает камеру. Север за окнами. Охра — закрытые двери. Светлые коробки — места предметов, их можно сдвинуть после просмотра.</p>
+    <div id="views"></div>
+  </div>
+  <div id="cross"></div>
+  <div id="pos"></div>
+  <script src="three.min.js"></script>
+  <script>
+    const H = 2.5;
+    const T = 0.2;
+    const X1 = 3.5;
+    const X2 = 4.4;
+    const X3 = 5.9;
+    const Z1 = 1.6;
+    const Z2 = 3.1;
+    const Z3 = 5.6;
+    const EYE = 1.6;
+    const RADIUS = 0.28;
+    const YARD = 0.8 - 6;
+
+    const C = {
+      wall: 0x3e3834,
+      floor: 0x2a2624,
+      floorKitchen: 0x34302b,
+      floorHall: 0x241f1c,
+      ceil: 0x4a453f,
+      furn: 0x5c5148,
+      door: 0xb08948,
+      monitor: 0x161616,
+      screen: 0x7d9a78,
+      sill: 0x6d645c,
+      yard: 0xd5dde4,
+      facade: 0x5a6974,
+      ownFacade: 0x4c5964,
+      winDark: 0x1a2128,
+      winLit: 0xd7b16a,
+      lamp: 0xf0d060,
+      silhouette: 0x0c0c0c,
+      mirror: 0x9eb4bc,
+      trueItem: 0xc5d2b0,
+      falseItem: 0xb08a98,
+      play: 0x667068
+    };
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2430);
+    const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setSize(innerWidth, innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const colliders = [];
+
+    function addBox(x, y, z, sx, sy, sz, color, opt) {
+      opt = opt || {};
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(sx, sy, sz),
+        new THREE.MeshBasicMaterial({
+          color: color,
+          transparent: opt.opacity != null,
+          opacity: opt.opacity == null ? 1 : opt.opacity
+        })
+      );
+      mesh.position.set(x + sx / 2, y + sy / 2, z + sz / 2);
+      mesh.name = opt.name || "";
+      if (opt.invisible) mesh.visible = false;
+      scene.add(mesh);
+      if (opt.collide !== false) {
+        colliders.push({ minX: x, maxX: x + sx, minY: y, maxY: y + sy, minZ: z, maxZ: z + sz });
+      }
+      return mesh;
+    }
+
+    function addCylinder(x, z, y, radius, height, color, opt) {
+      opt = opt || {};
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius, height, 14),
+        new THREE.MeshBasicMaterial({ color: color })
+      );
+      mesh.position.set(x, y + height / 2, z);
+      mesh.name = opt.name || "";
+      scene.add(mesh);
+      if (opt.collide !== false) {
+        colliders.push({
+          minX: x - radius, maxX: x + radius,
+          minY: y, maxY: y + height,
+          minZ: z - radius, maxZ: z + radius
+        });
+      }
+    }
+
+    function label(text, x, y, z) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 96;
+      const g = canvas.getContext("2d");
+      g.fillStyle = "rgba(18,16,14,0.55)";
+      g.fillRect(0, 0, 512, 96);
+      g.fillStyle = "#f3efe6";
+      g.font = "56px Segoe UI";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(text, 256, 50);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }));
+      sprite.position.set(x, y, z);
+      sprite.scale.set(1.8, 0.34, 1);
+      scene.add(sprite);
+    }
+
+    function band(x, z, sx, sz, holes, name) {
+      const pieces = [{ x: x, z: z, sx: sx, sz: sz, y: 0, sy: H }];
+      holes.forEach(function (hole) {
+        const next = [];
+        pieces.forEach(function (p) {
+          const ix0 = Math.max(p.x, hole.x);
+          const ix1 = Math.min(p.x + p.sx, hole.x + hole.sx);
+          const iz0 = Math.max(p.z, hole.z);
+          const iz1 = Math.min(p.z + p.sz, hole.z + hole.sz);
+          const iy0 = Math.max(p.y, hole.y);
+          const iy1 = Math.min(p.y + p.sy, hole.y + hole.sy);
+          if (ix1 <= ix0 || iz1 <= iz0 || iy1 <= iy0) {
+            next.push(p);
+            return;
+          }
+          if (p.y < iy0) next.push({ x: p.x, z: p.z, sx: p.sx, sz: p.sz, y: p.y, sy: iy0 - p.y });
+          if (p.y + p.sy > iy1) next.push({ x: p.x, z: p.z, sx: p.sx, sz: p.sz, y: iy1, sy: p.y + p.sy - iy1 });
+          const mid = { x: p.x, z: p.z, sx: p.sx, sz: p.sz, y: iy0, sy: iy1 - iy0 };
+          if (mid.x < ix0) next.push({ x: mid.x, z: mid.z, sx: ix0 - mid.x, sz: mid.sz, y: mid.y, sy: mid.sy });
+          if (mid.x + mid.sx > ix1) next.push({ x: ix1, z: mid.z, sx: mid.x + mid.sx - ix1, sz: mid.sz, y: mid.y, sy: mid.sy });
+          const inner = { x: ix0, z: mid.z, sx: ix1 - ix0, sz: mid.sz, y: mid.y, sy: mid.sy };
+          if (inner.z < iz0) next.push({ x: inner.x, z: inner.z, sx: inner.sx, sz: iz0 - inner.z, y: inner.y, sy: inner.sy });
+          if (inner.z + inner.sz > iz1) next.push({ x: inner.x, z: iz1, sx: inner.sx, sz: inner.z + inner.sz - iz1, y: inner.y, sy: inner.sy });
+        });
+        pieces.length = 0;
+        pieces.push.apply(pieces, next);
+      });
+      pieces.forEach(function (p) {
+        if (p.sx > 0.001 && p.sy > 0.001 && p.sz > 0.001) addBox(p.x, p.y, p.z, p.sx, p.sy, p.sz, C.wall, { name: name });
+      });
+    }
+
+    addBox(0, -0.08, 0, X1, 0.08, Z3, C.floor, { name: "Room", collide: false });
+    addBox(X1, -0.08, 0, X3 - X1, 0.08, Z1, C.floorHall, { name: "Hall", collide: false });
+    addBox(X1, -0.08, Z1, X2 - X1, 0.08, Z2 - Z1, C.floorHall, { collide: false });
+    addBox(X1, -0.08, Z2, X3 - X1, 0.08, Z3 - Z2, C.floorKitchen, { name: "Kitchen", collide: false });
+    const ceiling = addBox(0, H, 0, X3, 0.08, Z3, C.ceil, { collide: false });
+
+    band(-T, -T, T, Z3 + T, [], "Room");
+    band(-T, -T, X1 + T, T, [], "Room");
+    band(X1, -T, X3 - X1 + T, T, [{ x: 4.85, z: -T, sx: 0.8, sz: T, y: 0, sy: 2.05 }], "Door");
+    band(X3, -T, T, Z3 + 2 * T, [], "Room");
+    band(-T, Z3, X1 + T, T, [{ x: 1.0, z: Z3, sx: 1.5, sz: T, y: 0.8, sy: 1.4 }], "Window");
+    band(X1, Z3, X3 - X1 + T, T, [{ x: 4.05, z: Z3, sx: 1.3, sz: T, y: 0.8, sy: 1.4 }], "KitchenWindow");
+    band(X1 - T, Z1, T, Z3 - Z1, [], "Room");
+    band(X2, Z1, X3 - X2, T, [], "BathroomDoor");
+    band(X2, Z2 - T, X3 - X2, T, [], "BathroomDoor");
+    band(X2, Z1, T, Z2 - Z1, [{ x: X2, z: 1.9, sx: T, sz: 0.75, y: 0, sy: 2.0 }], "BathroomDoor");
+    addBox(X2 + 0.02, 0, Z1 + 0.02, X3 - X2 - 0.04, H, Z2 - Z1 - 0.04, C.wall, { name: "Bathroom", invisible: true });
+    addBox(X2, -0.08, Z1, X3 - X2, 0.08, Z2 - Z1, 0x1c1917, { collide: false });
+
+    addBox(4.85, 0, 0.02, 0.8, 2.05, 0.06, C.door, { name: "Door" });
+    addBox(5.18, 0.95, 0.08, 0.08, 0.08, 0.06, C.furn, { collide: false });
+    addBox(X2 - 0.06, 0, 1.9, 0.06, 2.0, 0.75, C.door, { name: "BathroomDoor" });
+    addBox(X2 - 0.08, 0.95, 2.15, 0.08, 0.08, 0.08, C.furn, { collide: false });
+    addBox(X3 - 0.04, 0.45, 0.25, 0.04, 1.45, 0.55, C.mirror, { name: "Mirror", collide: false });
+
+    addBox(0.85, 0.7, Z3 - 0.22, 1.8, 0.12, 0.28, C.sill, { collide: false });
+    addBox(1.72, 0.8, Z3 - 0.06, 0.06, 1.4, 0.06, C.sill, { collide: false });
+    addBox(3.9, 0.7, Z3 - 0.22, 1.6, 0.12, 0.28, C.sill, { collide: false });
+    addBox(4.67, 0.8, Z3 - 0.06, 0.06, 1.4, 0.06, C.sill, { collide: false });
+    addBox(1.0, 0.8, Z3, 1.5, 1.4, T, C.wall, { name: "Window", invisible: true });
+    addBox(4.05, 0.8, Z3, 1.3, 1.4, T, C.wall, { name: "KitchenWindow", invisible: true });
+
+    addBox(2.15, 0.82, Z3 - 0.34, 0.28, 0.16, 0.18, C.trueItem, { name: "Radio", collide: false });
+    addBox(0.1, 0.4, 2.0, 0.85, 0.42, 1.5, C.furn, { name: "Sofa" });
+    addBox(0.1, 0.82, 2.05, 0.18, 0.45, 1.4, C.furn, { collide: false });
+    addBox(0.12, 1.45, 2.15, 0.22, 0.08, 0.7, C.furn, { collide: false });
+    addBox(0.16, 1.53, 2.35, 0.08, 0.28, 0.24, C.trueItem, { name: "Frame", collide: false });
+    addBox(0.12, 0, 3.55, 0.42, 0.48, 0.42, C.furn);
+    addBox(0.22, 0.5, 3.66, 0.16, 0.06, 0.22, C.falseItem, { name: "Phone", collide: false });
+    addBox(0.45, 0, 0.1, 1.45, 0.38, 0.42, C.furn, { name: "TvStand" });
+    addBox(0.75, 0.38, 0.14, 0.9, 0.62, 0.12, C.monitor, { collide: false });
+    addBox(0.55, 0.4, 0.28, 0.28, 0.1, 0.16, C.trueItem, { name: "Vhs", collide: false });
+    addBox(0.88, 0.4, 0.3, 0.16, 0.08, 0.12, C.falseItem, { name: "Tape", collide: false });
+
+    addBox(2.55, 0.72, 3.55, 0.75, 0.06, 1.05, C.furn, { name: "Desk" });
+    addBox(2.62, 0, 3.6, 0.08, 0.72, 0.08, C.furn, { collide: false });
+    addBox(3.14, 0, 3.6, 0.08, 0.72, 0.08, C.furn, { collide: false });
+    addBox(2.62, 0, 4.45, 0.08, 0.72, 0.08, C.furn, { collide: false });
+    addBox(3.14, 0, 4.45, 0.08, 0.72, 0.08, C.furn, { collide: false });
+    addBox(2.15, 0, 3.85, 0.38, 0.46, 0.38, C.furn);
+    addBox(2.95, 0.78, 3.9, 0.28, 0.32, 0.5, C.monitor, { name: "Monitor" });
+    addBox(2.93, 0.84, 4.02, 0.04, 0.2, 0.28, C.screen, { collide: false });
+    addBox(3.15, 0, 4.7, 0.22, 0.4, 0.45, C.monitor);
+    addCylinder(3.15, 4.15, 0.78, 0.16, 0.16, C.lamp, { name: "Lamp", collide: false });
+
+    addBox(3.58, 0.74, 4.62, 0.7, 0.05, 0.7, C.furn);
+    addBox(3.68, 0, 4.72, 0.06, 0.74, 0.06, C.furn, { collide: false });
+    addBox(4.12, 0, 4.72, 0.06, 0.74, 0.06, C.furn, { collide: false });
+    addBox(3.68, 0, 5.16, 0.06, 0.74, 0.06, C.furn, { collide: false });
+    addBox(4.12, 0, 5.16, 0.06, 0.74, 0.06, C.furn, { collide: false });
+    addBox(5.25, 0, 3.85, 0.6, 0.9, 1.15, C.furn);
+    addBox(5.32, 0.92, 4.15, 0.2, 0.16, 0.18, C.trueItem, { name: "Kettle", collide: false });
+    addBox(5.32, 0.92, 3.92, 0.12, 0.1, 0.12, C.falseItem, { name: "Mug", collide: false });
+    addBox(5.25, 0, 5.05, 0.6, 0.2, 0.45, C.furn);
+    addBox(5.25, 0, 3.2, 0.6, 1.5, 0.55, C.furn);
+
+    addBox(-0.3, YARD, 5.82, 6.6, 0.75 - YARD, 0.16, C.ownFacade, { name: "Courtyard", collide: false });
+    addBox(-8, YARD - 0.1, 5.7, 24, 0.1, 18, C.yard, { collide: false });
+    addBox(-8, YARD, 23.3, 24, 15, 0.35, C.facade, { name: "Facade", collide: false });
+    addBox(-8, YARD, 5.5, 0.3, 8, 18, C.facade, { collide: false });
+    addBox(15.7, YARD, 5.5, 0.3, 8, 18, C.facade, { collide: false });
+    for (let floor = 0; floor < 5; floor++) {
+      for (let i = 0; i < 10; i++) {
+        const lit = (floor + i * 2) % 5 === 0;
+        addBox(-6.2 + i * 2.15, YARD + 1.1 + floor * 2.6, 23.2, 0.85, 1.05, 0.08, lit ? C.winLit : C.winDark, { collide: false });
+      }
+    }
+    for (let floor = 0; floor < 2; floor++) {
+      addBox(0.4, YARD + 1.0 + floor * 2.7, 5.9, 0.7, 0.9, 0.06, C.winLit, { collide: false });
+      addBox(4.3, YARD + 1.0 + floor * 2.7, 5.9, 0.7, 0.9, 0.06, C.winDark, { collide: false });
+    }
+    addBox(1.98, YARD, 12.35, 0.12, 5.2, 0.12, C.furn, { name: "StreetLamp" });
+    addBox(1.62, YARD + 5.05, 12.18, 0.85, 0.16, 0.42, C.lamp, { collide: false });
+    addBox(1.78, YARD, 11.7, 0.52, 1.35, 0.34, C.silhouette, { name: "Silhouette" });
+    addBox(1.88, YARD + 1.35, 11.74, 0.28, 0.34, 0.22, C.silhouette, { collide: false });
+    addBox(1.8, YARD + 1.69, 11.76, 0.24, 0.26, 0.22, C.silhouette, { collide: false });
+    addCylinder(0.4, 13.5, YARD, 0.95, 0.32, C.play, { collide: false });
+    addBox(3.45, YARD, 12.7, 0.8, 1.35, 1.7, C.play, { collide: false });
+    addBox(0.9, YARD, 11.15, 1.35, 0.45, 0.4, C.play, { collide: false });
+
+    label("комната", 1.7, 2.15, 2.6);
+    label("кухня", 4.7, 2.15, 4.3);
+    label("прихожая", 4.8, 2.15, 0.8);
+    label("санузел", 5.15, 2.15, 2.3);
+
+    let yaw = 0;
+    let pitch = -0.22;
+    let eye = EYE;
+    const player = { x: 1.75, z: 2.7 };
+    const keys = {};
+    const views = {
+      "Сверху": { pos: [2.95, 11, 2.6], target: [2.95, 0, 2.6] },
+      "Комната → двор": { pos: [1.35, EYE, 5.15], target: [2.05, -3.8, 12.2] },
+      "Стол": { pos: [2.05, EYE, 4.05], target: [3.1, 1.15, 4.05] },
+      "Прихожая": { pos: [4.7, EYE, 0.85], target: [3.95, 1.3, 3.4] },
+      "Кухня → двор": { pos: [4.75, EYE, 4.95], target: [2.05, -3.4, 12.2] }
+    };
+    let activeView = "Комната → двор";
+
+    function applyLook(pos, target) {
+      player.x = pos[0];
+      player.z = pos[2];
+      eye = pos[1];
+      camera.position.set(pos[0], pos[1], pos[2]);
+      const dx = target[0] - pos[0];
+      const dy = target[1] - pos[1];
+      const dz = target[2] - pos[2];
+      yaw = Math.atan2(dx, dz);
+      pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    }
+
+    function blocked(x, z, r) {
+      for (let i = 0; i < colliders.length; i++) {
+        const b = colliders[i];
+        if (b.maxY < 0.25 || b.minY > 1.45) continue;
+        if (x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ) return true;
+      }
+      return false;
+    }
+
+    function move(dx, dz) {
+      if (!blocked(player.x + dx, player.z, RADIUS)) player.x += dx;
+      if (!blocked(player.x, player.z + dz, RADIUS)) player.z += dz;
+    }
+
+    const viewRoot = document.getElementById("views");
+    Object.keys(views).forEach(function (name) {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.addEventListener("click", function () {
+        activeView = name;
+        applyLook(views[name].pos, views[name].target);
+        document.querySelectorAll("#views button").forEach(function (el) { el.classList.toggle("active", el.textContent === name); });
+      });
+      viewRoot.appendChild(button);
+    });
+    applyLook(views[activeView].pos, views[activeView].target);
+    viewRoot.firstElementChild.nextElementSibling.classList.add("active");
+
+    renderer.domElement.addEventListener("click", function () {
+      renderer.domElement.requestPointerLock();
+    });
+    document.addEventListener("mousemove", function (event) {
+      if (document.pointerLockElement !== renderer.domElement) return;
+      yaw -= event.movementX * 0.0022;
+      pitch -= event.movementY * 0.0022;
+      pitch = Math.max(-1.15, Math.min(1.15, pitch));
+    });
+    document.addEventListener("keydown", function (event) { keys[event.code] = true; });
+    document.addEventListener("keyup", function (event) { keys[event.code] = false; });
+    addEventListener("resize", function () {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      let ix = 0;
+      let iz = 0;
+      if (keys.KeyW || keys.ArrowUp) iz += 1;
+      if (keys.KeyS || keys.ArrowDown) iz -= 1;
+      if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+      if (keys.KeyD || keys.ArrowRight) ix += 1;
+      if (ix || iz) {
+        eye = EYE;
+        const len = Math.hypot(ix, iz);
+        const speed = (keys.ShiftLeft ? 5.5 : 2.6) * dt / len;
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+        const rx = Math.cos(yaw);
+        const rz = -Math.sin(yaw);
+        move((fx * iz + rx * ix) * speed, (fz * iz + rz * ix) * speed);
+      }
+      ceiling.visible = eye < H;
+      camera.up.set(0, eye > H ? 0 : 1, eye > H ? 1 : 0);
+      camera.position.set(player.x, eye, player.z);
+      camera.updateProjectionMatrix();
+      if (eye > H) camera.projectionMatrix.elements[0] *= -1;
+      camera.lookAt(
+        player.x + Math.sin(yaw) * Math.cos(pitch),
+        eye + Math.sin(pitch),
+        player.z + Math.cos(yaw) * Math.cos(pitch)
+      );
+      const posEl = document.getElementById("pos");
+      if (posEl) posEl.textContent = "x " + player.x.toFixed(2) + "   z " + player.z.toFixed(2);
+      renderer.render(scene, camera);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    function walk(points) {
+      const stuck = [];
+      for (let p = 0; p < points.length - 1; p++) {
+        const a = points[p];
+        const b = points[p + 1];
+        const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.12);
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = a[0] + (b[0] - a[0]) * t;
+          const z = a[1] + (b[1] - a[1]) * t;
+          if (blocked(x, z, RADIUS)) stuck.push([Number(x.toFixed(2)), Number(z.toFixed(2))]);
+        }
+      }
+      return stuck;
+    }
+
+    window.__probe = function () {
+      return {
+        path: walk([[1.75, 2.7], [2.6, 1.05], [4.7, 1.05], [3.95, 1.05], [3.95, 4.4], [4.6, 4.9]]),
+        bath: blocked(5.2, 2.3, RADIUS),
+        window: blocked(1.75, 5.9, RADIUS),
+        door: blocked(5.2, -0.2, RADIUS),
+        kitchenWall: blocked(3.15, 4.4, RADIUS) && !blocked(2.7, 4.4, RADIUS)
+      };
+    };
+    window.__view = function (name) {
+      applyLook(views[name].pos, views[name].target);
+    };
+  </script>
+</body>
+</html>

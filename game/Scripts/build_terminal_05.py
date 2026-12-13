@@ -914,7 +914,7 @@ def retitle_caption():
     block = widget_named(tree, "CaptionLine")
     if block is None:
         raise RuntimeError("CaptionLine missing")
-    set_block_text(block, "6158")
+    set_block_text(block, "КАДР СНЯТ")
     compiled = LIB.compile_blueprint(widget)
     log("caption compile " + str(compiled))
     unreal.EditorAssetLibrary.save_loaded_asset(widget)

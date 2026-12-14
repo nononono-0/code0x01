@@ -1,0 +1,74 @@
+﻿KEYS ['success', 'command', 'result', 'output']
+--- success ---
+True
+--- command ---
+import sys
+sys.path.insert(0, r"c:\cursor\code0x01\game\Scripts")
+import build_desktop_12 as d
+import unreal
+for name in ("WBP_DeskTabs", "WBP_Terminal", "WBP_PhotoPanel", "WBP_DeskStub", "WBP_DeskHint"):
+    path = "/Game/UI/" + name
+    w = unreal.EditorAssetLibrary.load_asset(path)
+    if w is None:
+        print("NOASSET", name); continue
+    tree = d.widget_tree_at(w, path)
+    print("ASSET", name)
+    for o in d.objects_of(unreal.Widget):
+        if o.get_outer() != tree:
+            continue
+        txt = ""
+        try:
+            txt = str(o.get_editor_property("text"))
+        except Exception:
+            pass
+        lay = ""
+        try:
+            s = o.slot
+            ld = s.get_editor_property("layout_data")
+            off = ld.get_editor_property("offsets")
+            an = ld.get_editor_property("anchors")
+            lay = "anch({0:.1f},{1:.1f}-{2:.1f},{3:.1f}) off({4},{5},{6},{7})".format(an.minimum.x, an.minimum.y, an.maximum.x, an.maximum.y, off.left, off.top, off.right, off.bottom)
+        except Exception:
+            pass
+        print("  W", o.get_name(), o.get_class().get_name(), txt[:40].replace("\n"," "), lay)
+
+--- result ---
+None
+--- output ---
+['ASSET WBP_DeskTabs
+'}, '  W TabCode Button  anch(0.5,0.0-0.5,0.0) off(-140.0,16.0,130.0,42.0)
+'}, '  W TabPhoto Button  anch(0.5,0.0-0.5,0.0) off(10.0,16.0,130.0,42.0)
+'}, '  W Place CanvasPanel  
+'}, '  W TabCodeText TextBlock КОД 
+'}, '  W TabPhotoText TextBlock СНИМОК 
+'}, '  W VerticalBox_0 VerticalBox  
+'}, 'ASSET WBP_Terminal
+'}, '  W StandLine TextBlock Чтобы встать, нажмите Q 
+'}, '  W ChromeGap Spacer  
+'}, '  W PanelBox VerticalBox  
+'}, '  W VerticalBox_0 VerticalBox  
+'}, '  W TerminalPanel Border  
+'}, 'ASSET WBP_PhotoPanel
+'}, '  W ContrastSlider Slider  anch(0.5,0.5-0.5,0.5) off(-190.0,245.0,380.0,30.0)
+'}, '  W ContrastLabel TextBlock Контраст anch(0.5,0.5-0.5,0.5) off(-200.0,245.0,0.0,0.0)
+'}, '  W BrightnessSlider Slider  anch(0.5,0.5-0.5,0.5) off(-190.0,190.0,380.0,30.0)
+'}, '  W BrightnessLabel TextBlock Яркость anch(0.5,0.5-0.5,0.5) off(-200.0,190.0,0.0,0.0)
+'}, '  W PhotoImage Image  anch(0.5,0.5-0.5,0.5) off(0.0,-50.0,400.0,400.0)
+'}, '  W VerticalBox_0 VerticalBox  
+'}, '  W NoPhotoText TextBlock кадра нет 
+'}, '  W NoPhotoBox Button  anch(0.5,0.5-0.5,0.5) off(0.0,-50.0,0.0,0.0)
+'}, '  W Place CanvasPanel  
+'}, '  W Backdrop Border  anch(0.0,0.0-1.0,1.0) off(0.0,0.0,0.0,0.0)
+'}, 'ASSET WBP_DeskStub
+'}, '  W TerminalTitle TextBlock ТЕРМИНАЛ 
+'}, '  W TerminalText TextBlock  
+'}, '  W StandHint TextBlock Чтобы встать, нажмите Esc 
+'}, '  W HintText TextBlock  
+'}, '  W PanelBox VerticalBox  
+'}, '  W VerticalBox_0 VerticalBox  
+'}, '  W TerminalPanel Border  
+'}, 'ASSET WBP_DeskHint
+'}, '  W VerticalBox_0 VerticalBox  
+'}, '  W HintLine TextBlock E — сесть 
+'}]
+

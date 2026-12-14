@@ -7,7 +7,7 @@ UE 5.8 по умолчанию в шаблоне «максимальное ка
 ## Проект
 
 - Шаблон: First Person, Blueprint.
-- В мастере проекта качество — Scalable, не Maximum. Если мастер уже создал Maximum, настройки всё равно переводятся на те, что в `changes/01-project-shell/IMPLEMENTATION.md`.
+- В мастере проекта качество — Scalable, не Maximum. Если мастер уже создал Maximum, настройки всё равно переводятся на те, что в `changes/archive/01-project-shell/IMPLEMENTATION.md`.
 - Стартовый контент не подключать.
 - Один уровень. World Partition выключен.
 - Платформа сборки только Windows. Шейдеры под мобильные и консоли не компилировать.

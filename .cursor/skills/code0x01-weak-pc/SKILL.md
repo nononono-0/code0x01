@@ -5,7 +5,7 @@ description: Ограничения Unreal Engine 5.8 на слабом комп
 
 # Слабый компьютер
 
-Прочитать `docs/WEAK-PC.md` и `docs/changes/01-project-shell/IMPLEMENTATION.md`.
+Прочитать `docs/WEAK-PC.md` и `docs/changes/archive/01-project-shell/IMPLEMENTATION.md`.
 
 Движок только UE 5.8 из `C:\Program Files\Epic Games\UE_5.8`. Другую версию не предлагать ставить.
 

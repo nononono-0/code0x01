@@ -11,10 +11,11 @@
 | `TASK.md` | Что в работе прямо сейчас |
 | `WEAK-PC.md` | Ограничения Unreal Engine 5.8 на слабой машине |
 | `AGENT-SKILLS.md` | Навыки агента и когда они включаются |
-| `changes/NN-slug/` | Спецификация и план конкретного куска. Сюда дописывать по ходу работы |
-| `changes/04-viewfinder/IMPLEMENTATION.md` | Как устроена съёмка |
-| `changes/07-exposure-shader/IMPLEMENTATION.md` | Как устроен шейдер экспозиции |
-| `changes/01-project-shell/IMPLEMENTATION.md` | Настройки проекта |
+| `changes/NN-slug/` | Спецификация и план куска, который ещё не принят. Сюда дописывать по ходу работы |
+| `changes/archive/` | Принятые куски 01–09 |
+| `changes/archive/04-viewfinder/IMPLEMENTATION.md` | Как устроена съёмка |
+| `changes/archive/07-exposure-shader/IMPLEMENTATION.md` | Как устроен шейдер экспозиции |
+| `changes/archive/01-project-shell/IMPLEMENTATION.md` | Настройки проекта |
 | `specs/` | Короткая истина после приёмки куска. До приёмки пусто |
 | `../docs_google/` | Исходные учебные документы. Не править ради плана разработки |
 

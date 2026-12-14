@@ -4,7 +4,7 @@ import traceback
 
 import unreal
 
-CSV_PATH = r"c:\cursor\code0x01\docs\changes\02-greybox-apartment\layout-ue.csv"
+CSV_PATH = r"c:\cursor\code0x01\docs\changes\archive\02-greybox-apartment\layout-ue.csv"
 MATERIAL_DIR = "/Game/Materials"
 MASTER_PATH = MATERIAL_DIR + "/M_FlatUnlit"
 MAP_PATH = "/Game/Maps/Apartment"

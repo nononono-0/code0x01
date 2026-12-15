@@ -1,0 +1,18 @@
+import unreal
+LIB = unreal.BlueprintEditorLibrary
+bp = unreal.EditorAssetLibrary.load_asset("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter")
+print("doc", LIB.change_member_variable_type.__doc__)
+struct = unreal.load_object(None, "/Script/CoreUObject.Vector")
+print("struct", struct, struct.get_class().get_name() if struct else None)
+kind = LIB.get_struct_type(struct)
+print("kind", kind)
+print("schema", LIB.pin_type_to_json_schema(kind) if hasattr(LIB, "pin_type_to_json_schema") else "no")
+editor = unreal.BlueprintGraphEditor.get_graph_editor_by_name(bp, "StartNight")
+entry = editor.find_graph_entry_pin().get_owning_node().get_name()
+nodes = list(editor.list_all_nodes())
+editor.remove_nodes([node for node in nodes if node.get_name() != entry])
+print("cleared start", len(nodes))
+print("change", LIB.change_member_variable_type(bp, "HomeLocation", kind))
+node = editor.add_get_member_variable_node("HomeLocation")
+print("now", node.list_output_pins()[0].get_pin_type_display_string())
+editor.remove_nodes([node])

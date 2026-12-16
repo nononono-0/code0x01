@@ -163,6 +163,7 @@ def retire(found, label):
             log("removed PhotoTarget from " + label)
     if isinstance(actor, unreal.StaticMeshActor):
         actor.static_mesh_component.set_collision_profile_name("NoCollision")
+        actor.static_mesh_component.set_visibility(False)
     actor.set_actor_hidden_in_game(True)
     actor.set_is_temporarily_hidden_in_editor(True)
     actor.set_folder_path("Set/Retired")

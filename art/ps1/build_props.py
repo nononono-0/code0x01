@@ -1,4 +1,7 @@
-"""PS1/PS2 prop kit for the panel-block apartment. One mesh per object, vertex color, <=400 tris.
+"""PS1/PS2 prop kit for the panel-block apartment. One mesh per object, <=400 tris.
+
+Each mesh keeps vertex color and gets a small PNG texture: one cell per face,
+painted with that face's color. No 4K maps.
 
 Run:
   blender --background --factory-startup --python art/ps1/build_props.py
@@ -12,6 +15,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FBX_DIR = os.path.join(ROOT, "fbx")
+TEX_DIR = os.path.join(ROOT, "textures")
 BLEND_PATH = os.path.join(ROOT, "code0x01_props.blend")
 TRI_LIMIT = 400
 
@@ -63,6 +67,13 @@ C = {
     "skin": srgb_hex("C4A080"),
     "sink": srgb_hex("8E9290"),
     "play": srgb_hex("667068"),
+    "leaf": srgb_hex("3E6B3A"),
+    "spine": srgb_hex("8C3A3A"),
+    "disc": srgb_hex("C5C8CE"),
+    "paper": srgb_hex("E4DCC8"),
+    "ink": srgb_hex("1A1C22"),
+    "sky": srgb_hex("3A6EA5"),
+    "drop": srgb_hex("2E7FBF"),
 }
 
 
@@ -97,6 +108,31 @@ def add_quad(bm, layer, center, size_y, size_z, color):
         loop[layer] = color
 
 
+def add_disc(bm, layer, center, radius, depth, segments, color):
+    before = len(bm.faces)
+    res = bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=True,
+        segments=segments,
+        radius1=radius,
+        radius2=radius,
+        depth=depth,
+    )
+    verts = res["verts"]
+    bmesh.ops.rotate(
+        bm,
+        verts=verts,
+        cent=Vector((0.0, 0.0, 0.0)),
+        matrix=Matrix.Rotation(math.radians(90.0), 4, "Y"),
+    )
+    bmesh.ops.translate(bm, verts=verts, vec=Vector(center))
+    for face in bm.faces[before:]:
+        for loop in face.loops:
+            loop[layer] = color
+    return verts
+
+
 def add_box(bm, layer, center, size, color, rot_axis=None, rot_angle=0.0):
     before = len(bm.faces)
     res = bmesh.ops.create_cube(bm, size=1.0)
@@ -117,6 +153,15 @@ def add_box(bm, layer, center, size, color, rot_axis=None, rot_angle=0.0):
     return verts
 
 
+def center_origin(obj):
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
+
+
 def finish(obj, mesh, bm):
     bm.to_mesh(mesh)
     bm.free()
@@ -133,7 +178,95 @@ def finish(obj, mesh, bm):
         raise SystemExit(f"{obj.name} has {tris} tris, limit is {TRI_LIMIT}")
     if not mesh.color_attributes:
         raise SystemExit(f"{obj.name} has no vertex color")
+    paint_texture(obj, mesh)
     return tris
+
+
+def linear_to_srgb(channel):
+    if channel <= 0.0031308:
+        return 12.92 * channel
+    return 1.055 * (channel ** (1.0 / 2.4)) - 0.055
+
+
+def paint_texture(obj, mesh):
+    faces = list(mesh.polygons)
+    count = len(faces)
+    cols = max(1, math.ceil(math.sqrt(count)))
+    rows = max(1, math.ceil(count / cols))
+    size = 64 if count <= 16 else 128 if count <= 100 else 256
+    image = bpy.data.images.new(obj.name + "Tex", size, size, alpha=True)
+    pixels = [0.04, 0.04, 0.045, 1.0] * (size * size)
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    cell_u = 1.0 / cols
+    cell_v = 1.0 / rows
+    pad_u = cell_u * 0.08
+    pad_v = cell_v * 0.08
+    color_attr = mesh.color_attributes["Color"]
+    for index, poly in enumerate(faces):
+        cx = index % cols
+        cy = index // cols
+        u0 = cx * cell_u + pad_u
+        u1 = (cx + 1) * cell_u - pad_u
+        v0 = cy * cell_v + pad_v
+        v1 = (cy + 1) * cell_v - pad_v
+        loops = list(poly.loop_indices)
+        for corner, loop_index in enumerate(loops):
+            if len(loops) == 4:
+                uv_layer.data[loop_index].uv = ((u0, v0), (u1, v0), (u1, v1), (u0, v1))[corner]
+            else:
+                turns = corner / len(loops)
+                ang = turns * math.tau
+                uv_layer.data[loop_index].uv = (
+                    (u0 + u1) * 0.5 + math.cos(ang) * (u1 - u0) * 0.5,
+                    (v0 + v1) * 0.5 + math.sin(ang) * (v1 - v0) * 0.5,
+                )
+        red = green = blue = 0.0
+        for loop_index in loops:
+            sample = color_attr.data[loop_index].color
+            red += sample[0]
+            green += sample[1]
+            blue += sample[2]
+        scale = float(len(loops))
+        red = linear_to_srgb(red / scale)
+        green = linear_to_srgb(green / scale)
+        blue = linear_to_srgb(blue / scale)
+        x0 = max(0, min(size - 1, int(u0 * size)))
+        x1 = max(x0 + 1, min(size, int(u1 * size)))
+        y0 = max(0, min(size - 1, int(v0 * size)))
+        y1 = max(y0 + 1, min(size, int(v1 * size)))
+        for y in range(y0, y1):
+            row = y * size
+            for x in range(x0, x1):
+                pixel = (row + x) * 4
+                pixels[pixel] = red
+                pixels[pixel + 1] = green
+                pixels[pixel + 2] = blue
+                pixels[pixel + 3] = 1.0
+    image.pixels.foreach_set(pixels)
+    image.update()
+    os.makedirs(TEX_DIR, exist_ok=True)
+    image.filepath_raw = os.path.join(TEX_DIR, f"{obj.name}.png")
+    image.file_format = "PNG"
+    image.save()
+    image.pack()
+    material = texture_material(obj.name, image)
+    mesh.materials.clear()
+    mesh.materials.append(material)
+
+
+def texture_material(name, image):
+    material = bpy.data.materials.new("M_" + name)
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    nodes.clear()
+    output = nodes.new("ShaderNodeOutputMaterial")
+    emission = nodes.new("ShaderNodeEmission")
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    emission.inputs["Strength"].default_value = 1.0
+    material.node_tree.links.new(texture.outputs["Color"], emission.inputs["Color"])
+    material.node_tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+    return material
 
 
 def col(name):
@@ -473,6 +606,199 @@ def build_carousel(collection):
     finish(obj, mesh, bm)
 
 
+def build_wall_clock(collection):
+    obj, mesh, bm, layer = new_builder("WallClock", collection)
+    add_disc(bm, layer, (0.0, 0, 0.16), 0.15, 0.028, 12, C["furn_dark"])
+    add_disc(bm, layer, (0.018, 0, 0.16), 0.122, 0.012, 12, C["paper"])
+    add_box(bm, layer, (0.030, 0, 0.16), (0.010, 0.018, 0.018), C["spine"])
+    add_box(bm, layer, (0.032, 0.0, 0.205), (0.008, 0.012, 0.09), C["ink"])
+    add_box(bm, layer, (0.032, 0.04, 0.155), (0.008, 0.07, 0.016), C["ink"])
+    for index in range(12):
+        angle = index * math.pi / 6.0
+        reach = 0.102
+        y = math.sin(angle) * reach
+        z = 0.16 + math.cos(angle) * reach
+        mark = (0.008, 0.012, 0.028) if index % 3 == 0 else (0.006, 0.01, 0.016)
+        add_box(bm, layer, (0.030, y, z), mark, C["ink"], "X", -angle)
+    finish(obj, mesh, bm)
+    center_origin(obj)
+
+
+def build_calendar(collection):
+    obj, mesh, bm, layer = new_builder("Calendar", collection)
+    add_box(bm, layer, (0, 0, 0.20), (0.02, 0.30, 0.40), C["paper"])
+    add_box(bm, layer, (0.014, 0, 0.36), (0.012, 0.30, 0.06), C["door"])
+    for row in range(4):
+        for col_i in range(5):
+            mark = C["ink"] if (row + col_i) % 5 else C["door"]
+            add_box(
+                bm,
+                layer,
+                (0.016, (col_i - 2) * 0.05, 0.24 - row * 0.07),
+                (0.008, 0.03, 0.04),
+                mark,
+            )
+    finish(obj, mesh, bm)
+    center_origin(obj)
+
+
+def build_cds(collection):
+    obj, mesh, bm, layer = new_builder("Cds", collection)
+    for index, z in enumerate((0.012, 0.028, 0.044)):
+        shift = (index - 1) * 0.012
+        add_box(bm, layer, (0, shift, z), (0.14, 0.14, 0.012), C["disc"])
+        add_box(bm, layer, (0, shift, z + 0.008), (0.03, 0.03, 0.008), C["ink"])
+    finish(obj, mesh, bm)
+    center_origin(obj)
+
+
+def add_bolt(bm, layer, x, color):
+    # One filled zigzag, the ordinary warning-sign bolt.
+    raw = [(13, 0), (0, 14), (8, 14), (3, 24), (16, 10), (8, 10)]
+    width, height = 0.20, 0.34
+    ys = [p[0] for p in raw]
+    zs = [p[1] for p in raw]
+    y_mid = (min(ys) + max(ys)) * 0.5
+    z_mid = (min(zs) + max(zs)) * 0.5
+    y_span = max(ys) - min(ys)
+    z_span = max(zs) - min(zs)
+    pts = []
+    for sy, sz in raw:
+        pts.append(((sy - y_mid) / y_span * width, 0.28 - (sz - z_mid) / z_span * height))
+    area = 0.0
+    for index, (y, z) in enumerate(pts):
+        y2, z2 = pts[(index + 1) % len(pts)]
+        area += y * z2 - y2 * z
+    if area < 0.0:
+        pts.reverse()
+    verts = [bm.verts.new((x, y, z)) for y, z in pts]
+    face = bm.faces.new(verts)
+    for loop in face.loops:
+        loop[layer] = color
+
+
+def build_panel(collection):
+    obj, mesh, bm, layer = new_builder("Panel", collection)
+    add_box(bm, layer, (0, 0, 0.28), (0.05, 0.36, 0.56), C["metal"])
+    add_box(bm, layer, (0.028, 0, 0.28), (0.012, 0.30, 0.48), C["furn_dark"])
+    add_bolt(bm, layer, 0.040, C["lamp"])
+    finish(obj, mesh, bm)
+    center_origin(obj)
+
+
+def build_alarm(collection):
+    obj, mesh, bm, layer = new_builder("Alarm", collection)
+    add_box(bm, layer, (0, 0, 0.05), (0.10, 0.10, 0.08), C["paper"])
+    add_box(bm, layer, (0.028, 0, 0.055), (0.012, 0.055, 0.05), C["ink"])
+    add_box(bm, layer, (0.038, 0, 0.068), (0.008, 0.008, 0.028), C["lamp"])
+    add_box(bm, layer, (0.038, 0.014, 0.050), (0.008, 0.024, 0.008), C["lamp"])
+    add_box(bm, layer, (0.044, 0, 0.055), (0.006, 0.012, 0.012), C["spine"])
+    add_box(bm, layer, (0, -0.07, 0.10), (0.04, 0.04, 0.04), C["metal"])
+    add_box(bm, layer, (0, 0.07, 0.10), (0.04, 0.04, 0.04), C["metal"])
+    add_box(bm, layer, (0, 0, 0.125), (0.02, 0.10, 0.02), C["metal"])
+    add_box(bm, layer, (0, -0.03, 0.012), (0.04, 0.02, 0.024), C["furn_dark"])
+    add_box(bm, layer, (0, 0.03, 0.012), (0.04, 0.02, 0.024), C["furn_dark"])
+    finish(obj, mesh, bm)
+
+
+POSTER_PIXELS = (
+    "BBBBBBBBBBBB",
+    "BBBBBYYBBBBB",
+    "BBBYYYYYBBBB",
+    "BBBBBYYBBBBW",
+    "BBBBBBBBBBBB",
+    "BBBBBBBBBBBB",
+    "BBBBBBGGGGBB",
+    "BBBGGGGGGGGB",
+    "BBGGGGGGGGGG",
+    "BBBBBBGGGBBB",
+    "BBKKKKKKKKBB",
+    "BBKWWKKWWKBB",
+    "BBKWWKKWWKBB",
+    "BBKKKKKKKKBB",
+    "BBKKKKKKKKBB",
+    "GGGGGGGGGGGG",
+)
+
+
+def build_poster(collection):
+    obj, mesh, bm, layer = new_builder("Poster", collection)
+    add_box(bm, layer, (0, 0, 0.24), (0.012, 0.36, 0.48), C["ink"])
+    pixel = {"B": C["sky"], "Y": C["lamp"], "W": C["paper"], "G": C["leaf"], "K": C["furn_dark"]}
+    rows = len(POSTER_PIXELS)
+    cols = len(POSTER_PIXELS[0])
+    width, height = 0.32, 0.42
+    cell_y = width / cols
+    cell_z = height / rows
+    top = 0.24 + height * 0.5
+    left = width * 0.5
+    for row, line in enumerate(POSTER_PIXELS):
+        for col, mark in enumerate(line):
+            add_quad(
+                bm,
+                layer,
+                (0.012, left - (col + 0.5) * cell_y, top - (row + 0.5) * cell_z),
+                cell_y * 0.96,
+                cell_z * 0.96,
+                pixel[mark],
+            )
+    finish(obj, mesh, bm)
+    center_origin(obj)
+
+
+def build_books(collection):
+    obj, mesh, bm, layer = new_builder("Books", collection)
+    spines = (C["spine"], C["door"], C["wood"], C["false_item"])
+    for index, color in enumerate(spines):
+        add_box(bm, layer, (0, (index - 1.5) * 0.045, 0.09), (0.14, 0.04, 0.18), color)
+        add_box(bm, layer, (0.04, (index - 1.5) * 0.045, 0.09), (0.02, 0.028, 0.14), C["paper"])
+    finish(obj, mesh, bm)
+
+
+def build_ficus(collection):
+    obj, mesh, bm, layer = new_builder("Ficus", collection)
+    add_box(bm, layer, (0, 0, 0.04), (0.12, 0.12, 0.08), C["wood"])
+    add_box(bm, layer, (0, 0, 0.16), (0.03, 0.03, 0.16), C["furn_dark"])
+    for y, z, sx in ((-0.06, 0.26, 0.10), (0.05, 0.30, 0.12), (0.0, 0.22, 0.14), (-0.02, 0.34, 0.08)):
+        add_box(bm, layer, (0, y, z), (0.02, sx, 0.06), C["leaf"])
+    finish(obj, mesh, bm)
+
+
+def build_cactus(collection):
+    obj, mesh, bm, layer = new_builder("Cactus", collection)
+    add_box(bm, layer, (0, 0, 0.03), (0.09, 0.09, 0.06), C["wood"])
+    add_box(bm, layer, (0, 0, 0.12), (0.07, 0.07, 0.14), C["leaf"])
+    add_box(bm, layer, (-0.05, 0, 0.14), (0.04, 0.04, 0.08), C["leaf"])
+    add_box(bm, layer, (0.05, 0, 0.12), (0.04, 0.04, 0.07), C["leaf"])
+    for y, z in ((-0.02, 0.20), (0.02, 0.18), (0, 0.16), (-0.04, 0.15)):
+        add_box(bm, layer, (0.04, y, z), (0.012, 0.012, 0.02), C["true_item"])
+    finish(obj, mesh, bm)
+
+
+def build_meter(collection):
+    obj, mesh, bm, layer = new_builder("Meter", collection)
+    add_box(bm, layer, (0, 0, 0.13), (0.07, 0.18, 0.26), C["metal"])
+    add_disc(bm, layer, (0.040, 0, 0.16), 0.055, 0.012, 10, C["ink"])
+    add_disc(bm, layer, (0.048, 0, 0.16), 0.042, 0.008, 10, C["paper"])
+    for index in range(8):
+        angle = index * math.pi / 4.0
+        reach = 0.032
+        add_box(
+            bm,
+            layer,
+            (0.056, math.sin(angle) * reach, 0.16 + math.cos(angle) * reach),
+            (0.005, 0.006, 0.014),
+            C["ink"],
+            "X",
+            -angle,
+        )
+    add_box(bm, layer, (0.058, 0.016, 0.182), (0.006, 0.010, 0.046), C["ink"], "X", math.radians(-35))
+    add_box(bm, layer, (0.060, 0, 0.078), (0.008, 0.032, 0.038), C["drop"])
+    add_box(bm, layer, (0.060, 0, 0.102), (0.008, 0.016, 0.016), C["drop"])
+    add_box(bm, layer, (0, 0, 0.30), (0.04, 0.04, 0.10), C["furn_dark"])
+    finish(obj, mesh, bm)
+
+
 def preview_material():
     mat = bpy.data.materials.new("M_PreviewVertex")
     mat.use_nodes = True
@@ -514,13 +840,17 @@ def export_fbx():
             use_mesh_modifiers=False,
             colors_type="SRGB",
             object_types={"MESH"},
+            path_mode="COPY",
+            embed_textures=True,
         )
 
 
 def lineup():
     order = [
         "Vhs", "Tape", "Radio", "Phone", "Frame", "Kettle", "Mug",
-        "Mirror", "Silhouette", "Clock", "Lamp", "Monitor", "PcCase",
+        "Mirror", "Silhouette", "Clock", "WallClock", "Calendar", "Cds",
+        "Panel", "Alarm", "Poster", "Books", "Ficus", "Cactus", "Meter",
+        "Lamp", "Monitor", "PcCase",
         "Chair", "Nightstand", "Tv", "Shelf", "Door", "BathroomDoor",
         "WindowFrame", "KitchenWindowFrame", "Stove", "Fridge",
         "KitchenCounter", "KitchenTable", "Desk", "Sofa", "TvStand",
@@ -577,6 +907,8 @@ def main():
     for fn in (
         build_vhs, build_tape, build_radio, build_phone, build_frame,
         build_kettle, build_mug, build_mirror, build_silhouette,
+        build_wall_clock, build_calendar, build_cds, build_panel, build_alarm,
+        build_poster, build_books, build_ficus, build_cactus, build_meter,
     ):
         fn(targets)
     for fn in (
@@ -594,7 +926,6 @@ def main():
     build_lamp_post(yard)
     build_facade(yard)
 
-    assign_preview(preview_material())
     lineup()
 
     scene = bpy.context.scene
@@ -626,6 +957,10 @@ def main():
     small = [
         "Vhs", "Tape", "Radio", "Phone", "Frame", "Kettle", "Mug", "Clock", "Lamp",
     ]
+    fresh = [
+        "WallClock", "Calendar", "Cds", "Panel", "Alarm",
+        "Poster", "Books", "Ficus", "Cactus", "Meter",
+    ]
     rooms = [
         "Mirror", "Silhouette", "Monitor", "PcCase", "Chair", "Nightstand", "Tv",
         "Shelf", "Door", "BathroomDoor", "WindowFrame", "Stove", "Fridge",
@@ -633,6 +968,7 @@ def main():
     ]
     big = ["StreetLamp", "Facade", "PlaygroundBench", "PlaygroundSlide", "PlaygroundCarousel"]
     render_range(small, os.path.join(ROOT, "preview_targets.png"), 50)
+    render_range(fresh, os.path.join(ROOT, "preview_new_targets.png"), 50)
     render_range(rooms, os.path.join(ROOT, "preview_rooms.png"), 35)
     render_range(big, os.path.join(ROOT, "preview_yard.png"), 35)
 

@@ -4,7 +4,7 @@ import traceback
 import unreal
 
 LOG_PATH = r"c:\cursor\code0x01\game\Saved\menu13_widgets.log"
-JPG = r"c:\cursor\code0x01\docs\changes\13-menus\menu-monitor.jpg"
+JPG = r"c:\cursor\code0x01\docs\changes\archive\13-menus\menu-monitor.jpg"
 UI = "/Game/UI"
 
 

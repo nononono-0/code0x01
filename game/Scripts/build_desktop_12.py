@@ -277,17 +277,15 @@ def unlink_exec(pin):
     if not others:
         return None
     other = others[0]
-    for name in ("break_link_to", "BreakLinkTo"):
-        fn = getattr(pin, name, None)
-        if fn is not None:
-            fn(other)
-            return other
-    for name in ("break_all_pin_links", "BreakAllPinLinks"):
-        fn = getattr(pin, name, None)
-        if fn is not None:
-            fn()
-            return other
-    raise RuntimeError("cannot unlink " + pin.get_pin_name())
+    owner = other.get_owning_node()
+    wanted = str(other.get_pin_name())
+    pin.break_single_pin_link(other)
+    if list(pin.list_connected_pins()):
+        pin.break_pin_links()
+    for candidate in list(owner.list_input_pins()) + list(owner.list_output_pins()):
+        if str(candidate.get_pin_name()) == wanted:
+            return candidate
+    raise RuntimeError("lost pin " + wanted)
 
 
 def anchors_pack(amin, amax):

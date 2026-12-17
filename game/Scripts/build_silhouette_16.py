@@ -265,6 +265,10 @@ def build_widget():
     text.set_editor_property("text", "Нет сигнала")
     text.set_editor_property("justification", unreal.TextJustify.CENTER)
     font = text.get_editor_property("font")
+    face = unreal.load_asset("/Game/UI/Fonts/Tiny5Font")
+    if face is not None:
+        font.set_editor_property("font_object", face)
+        font.set_editor_property("typeface_font_name", "Regular")
     font.set_editor_property("size", 42)
     text.set_editor_property("font", font)
     tint = text.get_editor_property("color_and_opacity")
